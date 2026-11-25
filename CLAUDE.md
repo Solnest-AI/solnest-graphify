@@ -136,7 +136,14 @@ Run the installer again (SETUP step 2), then SETUP step 3. It keeps every file t
 ~/solnest/graphify/bin/py ~/.solnest/autoupdate.py remove --name graphify
 ```
 
-Then, after a plain yes from the member, in this order: `graphify uninstall` (graphify's own command: it removes its skill and its note in `~/.claude/CLAUDE.md`), `uv tool uninstall graphifyy` (removes the program), and delete the folder `~/solnest/graphify`. The `graphify-out` folders inside their projects are theirs: leave them unless they ask.
+Then, after a plain yes from the member, in this order:
+
+1. `graphify uninstall` (graphify's own command: it removes its skill).
+2. `uv tool uninstall graphifyy` (removes the program).
+3. In `~/.claude/CLAUDE.md`, take out the `# graphify` heading and the two lines under it. graphify's installer added them and its uninstaller leaves them there. Touch nothing else in that file.
+4. Delete the folder `~/solnest/graphify`.
+
+The `graphify-out` folders inside their projects are theirs: leave them unless they ask. If the `graphify` command is not found, run CHECK: its first line shows the folder graphify is in. Run it from there (on most computers `~/.local/bin/graphify uninstall`).
 
 # Troubleshooting
 

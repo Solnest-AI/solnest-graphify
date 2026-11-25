@@ -163,8 +163,30 @@ def add_block(skill_text: str, block: str) -> str:
     return text[:m.end()] + "\n" + note + text[m.end():].lstrip("\n")
 
 
-def render_block(root: Path, exe: Path) -> str:
-    return (root / "skill-block.md").read_text(encoding="utf-8").replace("{BIN}", exe.parent.as_posix())
+def tool_python(uv: str | None) -> Path | None:
+    """The Python inside graphify's own uv environment (the skill runs graphify through
+    it). None when it cannot be found or cannot import graphify."""
+    if not uv:
+        return None
+    code, out, _ = _run([uv, "tool", "dir"], 30)
+    if code != 0 or not out.strip():
+        return None
+    env = Path(out.strip()) / PACKAGE
+    py = env / "Scripts" / "python.exe" if WIN else env / "bin" / "python"
+    if py.is_file() and _run([py, "-c", "import graphify"], 60)[0] == 0:
+        return py
+    return None
+
+
+def render_block(root: Path, exe: Path, py: Path | None = None) -> str:
+    """The note, with this computer's paths filled in. Without a known Python the
+    paragraph that names it is left out, and the skill finds Python its own way."""
+    text = (root / "skill-block.md").read_text(encoding="utf-8")
+    if py is None:
+        text = "\n\n".join(p for p in re.split(r"\n\s*\n", text) if "{PY}" not in p)
+    else:
+        text = text.replace("{PY}", py.as_posix())
+    return text.replace("{BIN}", exe.parent.as_posix())
 
 
 def ensure_skill(pin: str, exe: Path, change: bool, root: Path = ROOT) -> None:
@@ -182,7 +204,7 @@ def ensure_skill(pin: str, exe: Path, change: bool, root: Path = ROOT) -> None:
     text = skill.read_bytes().decode("utf-8")       # bytes in, bytes out: line endings stay as they are
     if not re.search(r"^name:\s*graphify", text, flags=re.MULTILINE):
         raise SetupError(f"{skill} is not the graphify skill")
-    want = add_block(text, render_block(root, exe))
+    want = add_block(text, render_block(root, exe, tool_python(find_uv())))
     if want != text:
         if not change:
             raise SetupError("the Solnest note is missing from the skill (run setup again)")

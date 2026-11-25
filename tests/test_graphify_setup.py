@@ -27,11 +27,14 @@ FAKE_UV = textwrap.dedent('''\
     case "$*" in
       "--version") echo "uv 0.0.0" ;;
       "tool dir --bin") echo "$BIN" ;;
+      "tool dir") echo "$FAKE_TOOLS" ;;
       "tool update-shell") echo updated ;;
       "tool install --force graphifyy=="*)
         V="${4#graphifyy==}"
         [ "$V" = "9.9.9" ] && { echo "no such version" >&2; exit 1; }
-        mkdir -p "$BIN"
+        mkdir -p "$BIN" "$FAKE_TOOLS/graphifyy/bin"
+        printf '#!/bin/sh\\nexit 0\\n' > "$FAKE_TOOLS/graphifyy/bin/python"
+        chmod +x "$FAKE_TOOLS/graphifyy/bin/python"
         sed "s/@V@/$V/" "$FAKE_GRAPHIFY_TEMPLATE" > "$BIN/graphify"
         chmod +x "$BIN/graphify" ;;
       *) echo "unexpected: $*" >&2; exit 2 ;;
@@ -87,6 +90,17 @@ class BlockTest(unittest.TestCase):
         self.assertIn("{BIN}", note)
         self.assertNotIn("—", note)
 
+    def test_the_note_without_a_known_python_leaves_that_part_out(self):
+        exe = pathlib.Path("/somewhere/bin/graphify")
+        without = gs.render_block(REPO, exe)
+        self.assertNotIn("{PY}", without)
+        self.assertNotIn("{BIN}", without)
+        self.assertNotIn("Use this Python", without)
+        self.assertIn("/somewhere/bin", without)
+        self.assertIn("Never install another copy", without)
+        with_py = gs.render_block(REPO, exe, pathlib.Path("/tools/graphifyy/bin/python"))
+        self.assertIn('PYTHON="/tools/graphifyy/bin/python"', with_py)
+
     def test_a_bad_pin_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             (pathlib.Path(tmp) / "GRAPHIFY_VERSION").write_text("latest\n", encoding="utf-8")
@@ -117,11 +131,12 @@ class FlowTest(unittest.TestCase):
         uv.write_text(FAKE_UV, encoding="utf-8")
         uv.chmod(uv.stat().st_mode | stat.S_IEXEC)
         self.bin = self.home / ".local" / "bin"
+        self.tools = self.home / ".local" / "share" / "uv" / "tools"
         self.skill = self.home / ".claude" / "skills" / "graphify" / "SKILL.md"
 
     def run_setup(self, *args):
         env = {"HOME": str(self.home), "PATH": f"{self.fakes}:/usr/bin:/bin", "FAKE_BIN": str(self.bin),
-               "FAKE_GRAPHIFY_TEMPLATE": str(self.fakes / "graphify.template")}
+               "FAKE_TOOLS": str(self.tools), "FAKE_GRAPHIFY_TEMPLATE": str(self.fakes / "graphify.template")}
         return subprocess.run([sys.executable, str(self.root / "scripts" / "graphify_setup.py"), *args],
                               env=env, capture_output=True, text=True, timeout=120, cwd=self.tmp.name)
 
@@ -140,6 +155,8 @@ class FlowTest(unittest.TestCase):
         self.assertIn("~/.solnest/graphify/my-instructions.md", text)
         self.assertIn(self.bin.as_posix(), text)          # {BIN} was filled in
         self.assertNotIn("{BIN}", text)
+        self.assertIn(f'PYTHON="{(self.tools / "graphifyy" / "bin" / "python").as_posix()}"', text)
+        self.assertNotIn("{PY}", text)
         self.assertIn("# /graphify 1.2.3", text)
 
         r = self.run_setup()                              # again: nothing changes
