@@ -7,7 +7,7 @@ graphify is a free program made by Safi Shamsi. This page is the Solnest AI setu
 ## What you need
 
 - The Claude Code desktop app (or Claude Code in a terminal), on a paid claude.ai plan. Mac or Windows.
-- An internet connection for setup. About 300 MB of free disk space.
+- An internet connection for setup. About 500 MB of free disk space.
 - No other accounts and no keys. graphify costs nothing.
 - Good to know: mapping code is free and stays on your computer. Mapping notes, documents, PDFs or images uses your Claude plan, because Claude reads them. Claude tells you before a big one.
 
@@ -24,7 +24,7 @@ You get a `graphify-out` folder inside that project: `graph.html` (the map, open
 - **Updates install themselves.** Once a day, when Claude Code starts, this quietly moves to the newest Solnest release, and graphify moves with it to the version that release was tested with. You never have to ask.
 - **An update never wipes your own things.** The maps you built stay in your projects, and any change you asked Claude to make to how graphify works for you stays exactly as it is.
 - **Want it to work differently?** Just tell Claude ("always skip the node_modules folder"). It remembers.
-- **What setup puts on your computer:** a small folder, `solnest/graphify`, in your home folder; the graphify program; the graphify skill in Claude Code; and a short note about graphify in your Claude instructions file (graphify's own installer adds it).
+- **What setup puts on your computer:** a small folder, `solnest/graphify`, in your home folder; the graphify program (and `uv`, the free installer it comes with, if you do not have it); the graphify skill in Claude Code; a short note about graphify in your Claude instructions file (graphify's own installer adds it); and, only if needed, one line in your shell start file so the `graphify` command is found.
 - **Easy to remove.** Say "remove graphify" in the `solnest/graphify` folder.
 
 ## Who made what

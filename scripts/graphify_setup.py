@@ -179,7 +179,7 @@ def ensure_skill(pin: str, exe: Path, change: bool, root: Path = ROOT) -> None:
         code, out, err = _run([exe, "install"], 120)
         if code != 0 or not skill.is_file():
             raise SetupError(f"`graphify install` failed: {_last(err or out) or 'no output'}")
-    text = skill.read_text(encoding="utf-8")
+    text = skill.read_bytes().decode("utf-8")       # bytes in, bytes out: line endings stay as they are
     if not re.search(r"^name:\s*graphify", text, flags=re.MULTILINE):
         raise SetupError(f"{skill} is not the graphify skill")
     want = add_block(text, render_block(root, exe))
@@ -187,7 +187,7 @@ def ensure_skill(pin: str, exe: Path, change: bool, root: Path = ROOT) -> None:
         if not change:
             raise SetupError("the Solnest note is missing from the skill (run setup again)")
         tmp = skill.with_name(skill.name + ".solnest-tmp")
-        tmp.write_text(want, encoding="utf-8", newline="")
+        tmp.write_bytes(want.encode("utf-8"))
         os.replace(tmp, skill)
     say("ok", "skill", f"{skill.parent} (graphify {pin}, with your-own-changes note)")
 
