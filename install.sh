@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Solnest graphify installer (macOS, Linux, and Windows through Git Bash). No admin
+# rights, nothing to type afterwards. Re-run any time to repair: it keeps every file you
+# added.
+#
+# Run it from Claude Code's Bash tool, or any terminal:
+#   bash -o pipefail -c "curl -fsSL https://raw.githubusercontent.com/Solnest-AI/solnest-graphify/main/install.sh | bash"
+# or, from a copy of the repo:  bash install.sh
+#
+# What it does: copies these Solnest setup files into ~/solnest/graphify (their permanent
+# home, so the updater always finds them), finds a Python 3.9+ for the updater (or
+# installs one through uv, no admin needed), writes a launcher (bin/py), then runs
+# scripts/graphify_setup.py. That script installs the original graphify from PyPI (its
+# author's own source), runs graphify's own skill installer, and builds one tiny test
+# graph. No accounts and no keys.
+set -u
+
+REPO="Solnest-AI/solnest-graphify"
+BRANCH="${SOLNEST_GRAPHIFY_BRANCH:-}"                # set to test a branch instead of the latest release
+ARCHIVE="${SOLNEST_GRAPHIFY_ARCHIVE_URL:-}"          # set for offline tests
+NAME="graphify"
+DEST="$HOME/solnest/$NAME"
+MANIFEST=".graphify-files.txt"
+HERE=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+fi
+
+OS="$(uname -s)"
+WIN=0
+case "$OS" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; esac
+
+echo "Solnest graphify installer ($OS)"
+
+# 0. Never overwrite something that is not ours.
+if [ -L "$DEST" ] || [ -e "$DEST/.git" ]; then
+  echo "STOP: $DEST is a link or a git checkout (a developer's copy). Nothing was changed."
+  exit 3
+fi
+if [ -d "$DEST" ] && [ -n "$(ls -A "$DEST" 2>/dev/null)" ] && [ ! -f "$DEST/GRAPHIFY_VERSION" ]; then
+  echo "STOP: $DEST holds something else. Nothing was changed. Move it away, then run this again."
+  exit 3
+fi
+
+# 1. The setup files: this copy of the repo if we are running from one, else a download.
+SRC=""
+TMP="$(mktemp -d 2>/dev/null || mktemp -d -t solnest-graphify)"
+DEST_REAL=""
+[ -d "$DEST" ] && DEST_REAL="$(cd "$DEST" && pwd -P)"
+if [ -n "$HERE" ] && [ -n "$DEST_REAL" ] && [ "$HERE" = "$DEST_REAL" ]; then
+  SRC=""                                   # running from the installed copy: repair in place
+  echo "[ok] folder    $DEST (already here, files left as they are)"
+elif [ -n "$HERE" ] && [ -f "$HERE/GRAPHIFY_VERSION" ] && [ -f "$HERE/scripts/update.py" ]; then
+  SRC="$HERE"
+else
+  echo "  downloading the setup files..."
+  if [ -z "$ARCHIVE" ] && [ -z "$BRANCH" ]; then
+    # The latest published release (the same thing the updater installs), so work that is
+    # only on main never reaches a member. No release yet: main.
+    TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null \
+           | sed -n 's#.*/releases/tag/\(v[0-9][0-9.]*\)$#\1#p')"
+    [ -n "$TAG" ] && ARCHIVE="https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz"
+  fi
+  [ -z "$ARCHIVE" ] && ARCHIVE="https://github.com/$REPO/archive/refs/heads/${BRANCH:-main}.tar.gz"
+  if ! curl -fsSL --retry 3 "$ARCHIVE" -o "$TMP/repo.tar.gz"; then
+    echo "ERROR: could not download the setup files from GitHub. Check the internet connection and run this again."
+    rm -rf "$TMP"; exit 2
+  fi
+  if ! tar -xzf "$TMP/repo.tar.gz" -C "$TMP"; then
+    echo "ERROR: the download could not be unpacked. Run this again."
+    rm -rf "$TMP"; exit 2
+  fi
+  SRC="$(ls -d "$TMP"/*/ 2>/dev/null | head -1)"
+  SRC="${SRC%/}"
+  if [ -z "$SRC" ] || [ ! -f "$SRC/GRAPHIFY_VERSION" ]; then
+    echo "ERROR: the download did not contain the setup files."
+    rm -rf "$TMP"; exit 2
+  fi
+fi
+
+if [ -n "$SRC" ]; then
+  # Stage a clean copy first: no git link, no caches, nothing that belongs to one
+  # computer. Then copy it over the home folder, where your own files are left alone.
+  STAGE="$TMP/stage"
+  mkdir -p "$STAGE"
+  cp -R "$SRC/." "$STAGE/"
+  rm -rf "$STAGE/.git" "$STAGE/.cursor" "$STAGE/.cache" "$STAGE/node_modules" "$STAGE/bin" "$STAGE/.update-backup" \
+         "$STAGE/.pytest_cache" "$STAGE/.venv" "$STAGE/$MANIFEST" "$STAGE/stage" "$STAGE/graphify-out" \
+         "$STAGE/sample/graphify-out"
+  for f in "$STAGE"/.env "$STAGE"/.env.*; do
+    [ -e "$f" ] || continue
+    case "$(basename "$f")" in .env.example) ;; *) rm -f "$f" ;; esac
+  done
+  find "$STAGE" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
+  find "$STAGE" -name .DS_Store -type f -exec rm -f {} + 2>/dev/null
+  mkdir -p "$DEST"
+  cp -R "$STAGE/." "$DEST/"
+  echo "[ok] folder    $DEST"
+fi
+
+# 2. A Python that works here (3.9 or newer), for the updater only (graphify brings its
+#    own). On a Mac without the Xcode command line tools, /usr/bin/python3 is a stub that
+#    pops up a dialog, so it is skipped. On Windows the Microsoft Store alias
+#    (WindowsApps) is tried last: on a fresh machine it is a stub.
+python_ok() { "$@" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; }
+real_path() { "$@" -c 'import sys; print(sys.executable)' 2>/dev/null | tr -d '\r' | tr '\\' '/'; }
+PY=""
+LATER=""
+for c in python3 python; do
+  p="$(command -v "$c" 2>/dev/null)" || continue
+  if [ "$OS" = "Darwin" ] && { [ "$p" = "/usr/bin/python3" ] || [ "$p" = "/usr/bin/python" ]; }; then
+    xcode-select -p >/dev/null 2>&1 || continue
+  fi
+  case "$p" in *WindowsApps*) LATER="$LATER $c"; continue ;; esac
+  python_ok "$p" && { PY="$(real_path "$p")"; break; }
+done
+if [ -z "$PY" ] && command -v py >/dev/null 2>&1 && python_ok py -3; then
+  PY="$(real_path py -3)"
+fi
+find_uv_python() {
+  for u in uv "$HOME/.local/bin/uv" "$HOME/.local/bin/uv.exe"; do
+    command -v "$u" >/dev/null 2>&1 || continue
+    p="$("$u" python find 3.13 2>/dev/null | tr -d '\r' | tr '\\' '/')"
+    [ -n "$p" ] && python_ok "$p" && { PY="$p"; return 0; }
+    "$u" python install 3.13 >/dev/null 2>&1
+    p="$("$u" python find 3.13 2>/dev/null | tr -d '\r' | tr '\\' '/')"
+    [ -n "$p" ] && python_ok "$p" && { PY="$p"; return 0; }
+  done
+  return 1
+}
+if [ "$WIN" = 1 ] && [ -z "${UV_PYTHON_INSTALL_DIR:-}" ]; then
+  # The Claude desktop app on Windows redirects AppData writes; keep uv's Python under the profile.
+  export UV_PYTHON_INSTALL_DIR="$(cygpath -w "$HOME/.uv/python" 2>/dev/null || echo "$HOME/.uv/python")"
+fi
+[ -z "$PY" ] && find_uv_python
+if [ -z "$PY" ]; then
+  for c in $LATER; do
+    p="$(command -v "$c" 2>/dev/null)" || continue
+    python_ok "$p" && { PY="$(echo "$p" | tr '\\' '/')"; break; }
+  done
+fi
+if [ -z "$PY" ]; then
+  echo "  installing Python (through uv, no admin needed)..."
+  if [ "$WIN" = 1 ]; then
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex" >/dev/null 2>&1
+  else
+    curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1
+  fi
+  find_uv_python
+fi
+if [ -z "$PY" ]; then
+  echo "ERROR: no working Python 3.9+ was found and the automatic install failed."
+  echo "       Install Python from https://www.python.org/downloads/ (Windows: tick 'Add python.exe to PATH'), then run this again."
+  rm -rf "$TMP"
+  exit 2
+fi
+echo "[ok] Python    $PY"
+
+# 3. The launcher: the updater always runs through bin/py, so it never depends on PATH.
+mkdir -p "$DEST/bin"
+cat > "$DEST/bin/py" <<EOF
+#!/bin/sh
+# Python launcher for the Solnest graphify setup, written by install.sh.
+# Runs the Python found at install time; falls back to whatever works if it moved.
+P="$PY"
+if [ -x "\$P" ]; then exec "\$P" "\$@"; fi
+for c in python3 python; do
+  q="\$(command -v "\$c" 2>/dev/null)" || continue
+  case "\$q" in
+    *WindowsApps*) continue ;;
+    /usr/bin/python3) xcode-select -p >/dev/null 2>&1 || continue ;;
+  esac
+  "\$q" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1 && exec "\$q" "\$@"
+done
+if command -v py >/dev/null 2>&1; then exec py -3 "\$@"; fi
+echo "ERROR: no Python found. Run the Solnest graphify installer again." >&2
+exit 1
+EOF
+chmod +x "$DEST/bin/py"
+if [ "$WIN" = 1 ]; then
+  WPY="$(cygpath -w "$PY" 2>/dev/null || echo "$PY")"
+  printf '@echo off\r\nrem Python launcher for the Solnest graphify setup (PowerShell / cmd), written by install.sh.\r\n"%s" %%*\r\nexit /b %%errorlevel%%\r\n' "$WPY" > "$DEST/bin/py.cmd"
+fi
+echo "[ok] launcher  $DEST/bin/py"
+
+# 4. graphify itself: the original program from PyPI, its own skill installer, and one
+#    tiny test graph. The script prints its own [ok] / [!!] lines.
+rc=0
+"$DEST/bin/py" "$DEST/scripts/graphify_setup.py" --fix-path || rc=1
+echo "[ok] version   $(tr -d '[:space:]' < "$DEST/VERSION" 2>/dev/null || echo unknown) (graphify $(tr -d '[:space:]' < "$DEST/GRAPHIFY_VERSION" 2>/dev/null || echo unknown))"
+
+rm -rf "$TMP"
+exit $rc
