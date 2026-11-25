@@ -11,11 +11,13 @@ that.** This tool updates itself automatically and replaces its own files, so a 
 made there is lost on the next update. The graphs they built (the `graphify-out` folder
 inside each project) and their instructions file are never touched by an update.
 
-**Where graphify is on this computer:** `{BIN}`. If a command says `graphify` was not
-found, or Step 1 below cannot find it, start that same command with
-`export PATH="{BIN}:$PATH"` (in PowerShell: `$env:PATH = "{BIN};" + $env:PATH`) and run
-it again. Never install another copy of graphify and never upgrade it by hand: this
-skill and the program must be the same version, and the Solnest setup keeps both in step.
+**Where graphify is on this computer:** `{BIN}`. Start every command you run for this
+skill with `export PATH="{BIN}:$PATH"` (in PowerShell: `$env:PATH = "{BIN};" + $env:PATH`),
+so Step 1 below finds this copy and no other. Never install another copy of graphify and
+never upgrade it by hand, even if a step below offers to: this skill and the program
+must be the same version, and the Solnest setup keeps both in step. If graphify is
+missing or broken, open the folder `~/solnest/graphify` and follow REPAIR in its
+`CLAUDE.md`.
 
 graphify is made by Safi Shamsi (MIT license). It was set up on this computer, and is
 kept up to date, by the Solnest AI setup in `~/solnest/graphify`.
